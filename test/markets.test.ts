@@ -68,3 +68,25 @@ test('missing history never gets padded', async t => {
   assert.equal(report.closeTime, null);
   assert.match(report.results[0]!.error!, /15 consecutive/);
 });
+
+test('Coinbase uses the latest elapsed close with 15 newest-first bars and an open bar', async t => {
+  const quarter = 900_000;
+  t.mock.timers.enable({ apis: ['Date'], now: close + quarter / 2 });
+  const candles = Array.from({ length: 16 }, (_, i) => ({
+    start: String((close - i * quarter) / 1000),
+    high: String(50 - i), low: String(i === 0 ? 1 : 10),
+    open: '20', close: '20', volume: '2',
+  }));
+  nock('https://api.coinbase.com')
+    .get('/api/v3/brokerage/market/products/ETH-USD/candles')
+    .query({
+      start: (close - 250 * quarter) / 1000, end: close / 1000 - 1,
+      granularity: 'FIFTEEN_MINUTE', limit: 250,
+    })
+    .reply(200, { candles });
+  const report = await compare({ asset: 'ETH', interval: '15m', venues: ['coinbase'] });
+  assert.equal(report.period, 14);
+  assert.equal(report.closeTime, new Date(close).toISOString());
+  assert.equal(report.lagBuckets, 0);
+  assert.equal(report.results[0]!.value, 1);
+});
